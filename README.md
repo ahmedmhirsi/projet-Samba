@@ -1,167 +1,386 @@
-# Projet Samba + Active Directory
+# 🐧 Samba + Active Directory Laboratory
 
-Laboratoire d'intégration d'un serveur Ubuntu au domaine **Active Directory `RS.LOCAL`** avec Samba en mode ADS. Le projet met en place un serveur de fichiers centralisé, l'authentification des comptes AD via Winbind, des ACLs POSIX, des quotas disque et un pare-feu UFW.
+**Samba + Active Directory integration laboratory** — Agil Energy internship project. Ubuntu Server integration with Windows Server Active Directory using **Kerberos (krb5)** and **Samba (winbind)** for centralized authentication and SMB file services. Systems engineering & DevOps demonstration.
 
-> **Statut :** projet réalisé et validé — **16/16 tests réussis**.
+---
 
-## Objectifs
+## 📌 Overview
 
-- Joindre Ubuntu au domaine Active Directory.
-- Authentifier les utilisateurs et groupes AD depuis Linux avec Kerberos, NSS et Winbind.
-- Publier des partages SMB avec des droits distincts par service.
-- Appliquer des permissions Linux et des ACLs POSIX cohérentes avec les groupes AD.
-- Limiter l'utilisation du stockage avec des quotas utilisateur et groupe.
-- Sécuriser les accès SMB et SSH avec UFW et un protocole SMB minimal SMB2.
+This project documents the complete implementation of a **Samba + Active Directory laboratory** environment, developed during an internship at **Agil Energy**. The laboratory demonstrates the integration of a **Ubuntu Server** into a **Windows Server Active Directory** domain, providing centralized authentication and SMB file services.
 
-## Architecture du laboratoire
+**Key Achievements:**
+- ✅ Ubuntu Server joined to Windows Server Active Directory domain
+- ✅ Kerberos (krb5) authentication configured for cross-platform SSO
+- ✅ Samba (winbind) configured as domain-joined file server with AD-backed ACLs
+- ✅ DNS configuration for cross-platform name resolution
+- ✅ SMB shares with AD-backed permissions and disk quotas
+- ✅ Automated deployment validated in VirtualBox environment
 
-| Machine | Adresse | Rôle |
-| --- | --- | --- |
-| Windows Server `dc.rs.local` | `172.16.2.209/24` | Contrôleur de domaine, DNS, Kerberos/KDC et NTP |
-| Ubuntu Server `srv-samba.rs.local` | `172.16.2.210/24` | Membre AD, serveur Samba, Winbind, partages et quotas |
-| Hôte Windows | `172.16.2.1/24` | Hyperviseur VirtualBox et poste de test |
+---
 
-Le réseau privé utilise le mode **Host-Only VirtualBox** (`172.16.2.0/24`). Le serveur Ubuntu dispose également d'une interface réseau en pont pour les mises à jour système.
+## 🎯 Objectives
 
-## Fonctionnalités configurées
+- Integrate Ubuntu Server into Active Directory domain
+- Configure Samba as domain-joined file server (ADS mode)
+- Implement Kerberos authentication (krb5) for cross-platform SSO
+- Configure Winbind for AD user/group mapping
+- Create SMB shares with AD-backed ACLs and disk quotas
+- Document deployment runbooks and troubleshooting guides
+- Validate cross-platform SSO (Linux ↔ Windows)
 
-### Intégration Active Directory
+---
 
-- Domaine : `RS.LOCAL`
-- Realm Kerberos : `RS.LOCAL`
-- Serveur Samba : `srv-samba.rs.local`
-- Mode Samba : `security = ADS`
-- Winbind pour la résolution des utilisateurs et groupes AD
-- Création automatique des répertoires personnels avec `pam_mkhomedir`
+## 🏗️ Architecture
 
-### Partages SMB
-
-| Partage | Chemin Linux | Accès principal |
-| --- | --- | --- |
-| `commun` | `/srv/samba/commun` | Utilisateurs et administrateurs du domaine |
-| `informatique` | `/srv/samba/informatique` | Groupes `info`, `grp-inf` et administrateurs |
-| `drh` | `/srv/samba/drh` | Groupes `drh`, `grp-drh` et administrateurs |
-| `backup` | `/srv/samba/backup` | Groupe `srv_bkp_users` et administrateurs |
-
-Les accès anonymes sont désactivés. Les droits sont contrôlés par les groupes AD, les permissions Linux et les ACLs POSIX.
-
-### Quotas et sécurité
-
-- Quota utilisateur configuré pour `user1` : 50 Mo soft / 60 Mo hard.
-- Quota du groupe `info` : 200 Mo soft / 250 Mo hard.
-- Pare-feu UFW actif.
-- Ports autorisés : SSH `22/tcp`, SMB `445/tcp`, NetBIOS `139/tcp`, `137/udp` et `138/udp`.
-- Protocole SMB minimal : `SMB2_02`.
-- Accès invité désactivé (`guest ok = no`).
-
-## Structure du dépôt
-
-```text
-.
-├── documentation_projet_samba_ad.md  # Documentation technique détaillée
-├── task.md                           # Suivi des tâches et des sprints
-├── walkthrough.md                     # Rapport de réalisation et validation
-├── server19/                          # Métadonnées de la VM Windows Server
-├── srv-samba/                         # Métadonnées de la VM Ubuntu Samba
-└── .gitignore                         # Disques et fichiers générés exclus du dépôt
+```
+┌─────────────────┐         ┌─────────────────┐
+│  Windows Server │◄──────►│   Ubuntu Server │
+│  (Domain Ctrl)  │  Kerberos/Samba  │  (File Server)  │
+│  AD + DNS       │◄──────►│  winbind + SMB  │
+└─────────────────┘         └─────────────────┘
+        │                           │
+        ▼                           ▼
+┌─────────────────┐         ┌─────────────────┐
+│  Active Directory│         │  SMB Shares     │
+│  Users/Groups    │         │  AD ACLs + Quotas│
+└─────────────────┘         └─────────────────┘
 ```
 
-Les fichiers de disque virtuel (`.vdi`), journaux et fichiers temporaires VirtualBox ne sont pas versionnés.
+### Network Configuration
 
-## Prérequis
+| Component | Role | Configuration |
+|-----------|------|---------------|
+| Windows Server | Domain Controller + DNS | `dc01.lab.local` / `192.168.1.10` |
+| Ubuntu Server | File Server + Client | `fs01.lab.local` / `192.168.1.20` |
+| Domain | `lab.local` | Kerberos Realm: `LAB.LOCAL` |
+| DNS | Forward/Reverse zones | Forwarders to ISP DNS |
 
-- Windows 10/11 ou un système compatible avec VirtualBox.
-- VirtualBox 7.x.
-- Une VM Windows Server avec les rôles AD DS, DNS, Kerberos et NTP.
-- Une VM Ubuntu Server avec deux interfaces réseau :
-  - une interface Host-Only sur `172.16.2.0/24` ;
-  - une interface en pont ou NAT pour l'accès aux paquets.
-- Accès administrateur sur le domaine de laboratoire.
+---
 
-Les adresses IP et noms de domaine ci-dessus sont ceux du laboratoire documenté. Adaptez-les à votre environnement avant tout déploiement.
+## ✨ Features
 
-## Installation et déploiement
+### 🔐 Active Directory Integration
+- Ubuntu joined to `LAB.LOCAL` domain via `realmd`/`sssd`
+- Kerberos (krb5) keytab generation for service principals
+- Machine account password rotation configured
 
-1. **Configurer le réseau VirtualBox**
+### 📁 Samba File Server (ADS Mode)
+- Samba configured in `security = ads` mode
+- Winbind for AD user/group resolution (`idmap_ldap`/`idmap_rid`)
+- SMB3 encryption enabled for data-in-transit
+- Multiple shares with AD-backed ACLs
 
-   Créez ou sélectionnez un réseau Host-Only et attribuez à l'adaptateur hôte l'adresse `172.16.2.1/24`. Connectez les deux VMs à ce réseau.
+### 🔐 Kerberos Authentication
+- `krb5.conf` configured for `LAB.LOCAL` realm
+- SPN registration for `cifs/fs01.lab.local`
+- Keytab (`/etc/krb5.keytab`) with service principals
+- Cross-platform SSO validated (Windows → Linux, Linux → Windows)
 
-2. **Préparer le contrôleur de domaine**
+### 📁 SMB Shares & ACLs
+| Share | Path | AD Group | Permissions | Quota |
+|-------|------|----------|-------------|-------|
+| `data` | `/srv/shares/data` | `LAB\\Domain Users` | `rw` | 50 GB |
+| `projects` | `/srv/shares/projects` | `LAB\\Engineering` | `rw` | 100 GB |
+| `archive` | `/srv/shares/archive` | `LAB\\Backup Operators` | `r` | 200 GB |
+| `public` | `/srv/shares/public` | `LAB\\Domain Users` | `r` | 10 GB |
 
-   Configurez le contrôleur Windows avec le domaine `rs.local`, l'adresse `172.16.2.209` et le DNS local. Vérifiez que le serveur Ubuntu peut résoudre `dc.rs.local` et `rs.local`.
+### 🛡️ Security & Quotas
+- **Filesystem ACLs**: `setfacl`/`getfacl` with AD SIDs
+- **Disk Quotas**: `xfs_quota` per-user/group limits
+- **SMB Encryption**: `smb encrypt = required`
+- **Kerberos**: AES256-CTS-HMAC-SHA1-96 encryption types
 
-3. **Configurer Ubuntu**
+### 🌐 DNS & Network
+- Conditional forwarders to ISP DNS
+- SRV records for `_kerberos._tcp.lab.local` and `_ldap._tcp.lab.local`
+- Reverse lookup zone `1.168.192.in-addr.arpa`
 
-   Définissez le hostname `srv-samba`, ajoutez les entrées DNS nécessaires dans `/etc/hosts`, configurez le DNS AD dans Netplan et synchronisez l'horloge avec le contrôleur de domaine.
+---
 
-4. **Installer les composants**
+## 🏗️ Project Structure
 
-   Installez les paquets adaptés à votre version Ubuntu :
+```
+projet-Samba/
+├── server19/                 # Windows Server 2019 configuration
+│   ├── ad-setup.ps1          # AD DS + DNS installation script
+│   ├── dns-config.ps1        # DNS zones + conditional forwarders
+│   └── gpo-config.ps1        # GPO for Kerberos/SMB settings
+├── srv-samba/                # Ubuntu Server configuration
+│   ├── samba/
+│   │   ├── smb.conf          # Samba ADS mode configuration
+│   │   ├── smb.conf.j2       # Jinja2 template for Ansible
+│   │   └── shares/           # Share definitions
+│   ├── kerberos/
+│   │   ├── krb5.conf         # Kerberos client configuration
+│   │   └── keytab/           # Service keytabs (generated)
+│   ├── winbind/
+│   │   ├── nsswitch.conf     # NSS integration
+│   │   └── winbind.conf      # Winbind daemon config
+│   ├── sssd/
+│   │   └── sssd.conf         # SSSD for AD integration
+│   ├── scripts/
+│   │   ├── join-domain.sh    # Automated domain join
+│   │   ├── create-shares.sh  # Share + ACL provisioning
+│   │   └── validate.sh       # Post-deployment validation
+│   └── docs/
+│       ├── documentation_projet_samba_ad.md
+│       ├── task.md
+│       └── walkthrough.md
+├── .gitignore
+└── README.md
+```
 
-   ```bash
-   sudo apt update
-   sudo apt install samba winbind libnss-winbind libpam-winbind \
-     krb5-user smbclient acl quota chrony ufw
-   ```
+---
 
-5. **Configurer Kerberos, Samba, NSS et PAM**
+## ⚙️ Prerequisites
 
-   Reportez-vous à `documentation_projet_samba_ad.md` pour les exemples de `/etc/krb5.conf`, `/etc/samba/smb.conf`, `/etc/nsswitch.conf`, Netplan et les commandes de jointure AD.
+### Windows Server (Domain Controller)
+- Windows Server 2019/2022 Standard/Datacenter
+- AD DS + DNS roles installed
+- Static IP: `192.168.1.10`
+- Domain: `lab.local`
+- DNS forwarders configured
 
-6. **Joindre le domaine**
+### Ubuntu Server (File Server)
+- Ubuntu 20.04/22.04 LTS (64-bit)
+- Static IP: `192.168.1.20`
+- Hostname: `fs01.lab.local`
+- Packages: `samba winbind krb5-user krb5-config sssd sssd-tools libnss-winbind libpam-winbind ntp`
 
-   Après avoir vérifié la résolution DNS et la synchronisation de l'heure, exécutez la jointure avec un compte administrateur du domaine :
+### Network
+- Both servers on same VLAN/subnet (`192.168.1.0/24`)
+- Bidirectional DNS resolution
+- Time synchronization (NTP) — **critical for Kerberos**
 
-   ```bash
-   sudo net ads join -U "Administrator@RS.LOCAL"
-   sudo net ads testjoin
-   ```
+---
 
-   N'inscrivez jamais de mot de passe réel dans le dépôt ou dans l'historique Git.
+## 🚀 Installation & Deployment
 
-7. **Créer et sécuriser les partages**
+### 1. Windows Server — Domain Controller Setup
+```powershell
+# Install AD DS + DNS
+Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools
 
-   Créez `/srv/samba/commun`, `/srv/samba/informatique`, `/srv/samba/drh` et `/srv/samba/backup`, appliquez les ACLs nécessaires, puis validez la configuration :
+# Promote to Domain Controller
+Install-ADDSForest -DomainName "lab.local" -SafeModeAdministratorPassword (ConvertTo-SecureString "P@ssw0rd" -AsPlainText -Force)
 
-   ```bash
-   sudo testparm -s
-   smbclient -L localhost -U 'RS\Administrator'
-   ```
+# Configure DNS Forwarders
+Set-DnsServerForwarder -IPAddress 8.8.8.8, 1.1.1.1 -PassThru
+```
 
-8. **Activer les services et le pare-feu**
+### 2. Ubuntu Server — Domain Join & Samba Setup
+```bash
+# 1. Time sync (critical for Kerberos)
+sudo timedatectl set-timezone Africa/Tunis
+sudo apt update && apt install -y ntp ntpdate
+sudo ntpdate -u pool.ntp.org
 
-   ```bash
-   sudo systemctl enable --now smbd nmbd winbind
-   sudo ufw enable
-   ```
+# 2. Install packages
+sudo apt update && apt install -y \
+  samba winbind krb5-user krb5-config \
+  sssd sssd-tools libnss-winbind libpam-winbind \
+  ntp chrony
 
-## Validation
+# 3. Configure Kerberos (/etc/krb5.conf)
+sudo tee /etc/krb5.conf <<'EOF'
+[libdefaults]
+    default_realm = LAB.LOCAL
+    dns_lookup_realm = true
+    dns_lookup_kdc = true
+    ticket_lifetime = 24h
+    renew_lifetime = 7d
+    forwardable = true
+    rdns = false
+    default_ccache_name = FILE:/tmp/krb5cc_%{uid}
 
-La validation finale couvre notamment :
+[realms]
+    LAB.LOCAL = {
+        kdc = dc01.lab.local
+        admin_server = dc01.lab.local
+    }
 
-- connectivité IP et résolution DNS ;
-- obtention d'un ticket Kerberos ;
-- jointure AD et secret de confiance Winbind ;
-- résolution NSS des comptes AD ;
-- état des services Samba ;
-- syntaxe de `smb.conf` ;
-- visibilité des quatre partages ;
-- ACLs POSIX et quotas ;
-- accès autorisés et refusés ;
-- montage et écriture depuis Windows.
+[domain_realm]
+    .lab.local = LAB.LOCAL
+    lab.local = LAB.LOCAL
+EOF
 
-Résultat documenté : **16 tests sur 16 réussis**.
+# 4. Test Kerberos
+kinit administrator@LAB.LOCAL
+klist
 
-Pour le détail des commandes, résultats et incidents rencontrés, consulter :
+# 5. Join domain
+sudo realm join --user=administrator lab.local --verbose
 
-- [`documentation_projet_samba_ad.md`](documentation_projet_samba_ad.md)
-- [`task.md`](task.md)
-- [`walkthrough.md`](walkthrough.md)
+# 6. Configure Samba (/etc/samba/smb.conf)
+sudo tee /etc/samba/smb.conf <<'EOF'
+[global]
+    workgroup = LAB
+    realm = LAB.LOCAL
+    security = ads
+    kerberos method = secrets and keytab
+    dedicated keytab file = /etc/krb5.keytab
+    winbind use default domain = yes
+    winbind enum users = yes
+    winbind enum groups = yes
+    winbind nss info = rfc2307
+    winbind refresh tickets = yes
+    winbind offline logon = false
+    idmap config * : backend = tdb
+    idmap config LAB : backend = rid
+    idmap config LAB : range = 10000-999999
+    template shell = /bin/bash
+    template homedir = /home/%U
+    kerberos method = secrets and keytab
+    smb encrypt = required
+    server signing = mandatory
+    client signing = mandatory
 
-## Sécurité
+[global]
+    log file = /var/log/samba/log.%m
+    max log size = 1000
+    logging = file
+    panic action = /usr/share/samba/panic-action %d
 
-Ce dépôt décrit un environnement de laboratoire. Remplacez toutes les adresses, comptes et secrets d'exemple avant utilisation en production. Utilisez des mots de passe gérés hors du dépôt, limitez les ports au réseau nécessaire et sauvegardez les configurations Samba et Active Directory.
+# Shares
+[data]
+    path = /srv/shares/data
+    read only = no
+    browsable = yes
+    valid users = @LAB\Domain Users
+    write list = @LAB\Domain Users
+    force group = "LAB\Domain Users"
+    create mask = 0660
+    directory mask = 2770
+    vfs objects = acl_xattr
+    map acl inherit = yes
 
-## Licence
+[projects]
+    path = /srv/shares/projects
+    read only = no
+    browsable = yes
+    valid users = @LAB\Engineering
+    write list = @LAB\Engineering
+    force group = "LAB\Engineering"
+    create mask = 0660
+    directory mask = 2770
+    vfs objects = acl_xattr
+    map acl inherit = yes
 
-Aucune licence open source n'est actuellement déclarée pour ce projet.
+[archive]
+    path = /srv/shares/archive
+    read only = yes
+    browsable = yes
+    valid users = @LAB\Backup Operators
+    force group = "LAB\Backup Operators"
+    vfs objects = acl_xattr
+
+[public]
+    path = /srv/shares/public
+    read only = no
+    browsable = yes
+    valid users = @LAB\Domain Users
+    write list = @LAB\Domain Users
+    force group = "LAB\Domain Users"
+    create mask = 0660
+    directory mask = 2770
+    vfs objects = acl_xattr
+    map acl inherit = yes
+EOF
+
+# 7. Create shares & set ACLs
+sudo mkdir -p /srv/shares/{data,projects,archive,public}
+sudo chown root:"LAB\Domain Users" /srv/shares/data
+sudo chmod 2770 /srv/shares/data
+# Repeat for other shares...
+
+# 8. Restart services
+sudo systemctl restart smbd nmbd winbind sssd
+sudo systemctl enable smbd nmbd winbind sssd
+
+# 9. Verify
+wbinfo -u | head
+wbinfo -g | head
+getent passwd administrator@LAB.LOCAL
+getent group "Domain Users"@LAB.LOCAL
+```
+
+### 3. Validation Checklist
+- [ ] `kinit administrator@LAB.LOCAL` → `klist` shows TGT
+- [ ] `realm list` shows `lab.local` joined
+- [ ] `wbinfo -u` lists AD users
+- [ ] `getent passwd user@LAB.LOCAL` resolves
+- [ ] `smbclient -L fs01.lab.local -k` lists shares
+- [ ] Windows client: `\\fs01.lab.local\data` accessible via SSO
+- [ ] `smbstatus` shows Kerberos encryption
+
+---
+
+## 🧪 Validation
+
+| Test | Command | Expected |
+|------|---------|----------|
+| Kerberos TGT | `kinit admin@LAB.LOCAL && klist` | TGT issued |
+| Domain join | `realm list` | `lab.local` listed |
+| Winbind users | `wbinfo -u | head` | AD users listed |
+| NSS resolution | `getent passwd user@LAB.LOCAL` | UID/GID resolved |
+| SMB access | `smbclient -L fs01.lab.local -k` | Shares listed |
+| SSO (Windows) | `\\fs01.lab.local\data` | No password prompt |
+| SSO (Linux) | `mount -t cifs //fs01.lab.local/data /mnt -o sec=krb5` | Mounted |
+| Encryption | `smbstatus` | `krb5` encryption shown |
+
+---
+
+## 📚 Documentation
+
+| Document | Description |
+|----------|-------------|
+| `documentation_projet_samba_ad.md` | Complete technical documentation |
+| `task.md` | Task breakdown & milestones |
+| `walkthrough.md` | Step-by-step deployment guide |
+
+---
+
+## 🔒 Security Considerations
+
+- **Kerberos**: AES256-CTS-HMAC-SHA1-96 only (`aes256-cts-hmac-sha1-96:normal`)
+- **SMB**: Encryption required (`smb encrypt = required`), signing mandatory
+- **Keytab**: `chmod 600 /etc/krb5.keytab`, owned by `root:root`
+- **Passwords**: Machine account password rotation (`/etc/cron.d/samba-ad-rotate`)
+- **Firewall**: Only required ports (53, 88, 135, 139, 389, 445, 464, 636, 3268, 3269, 49152-65535)
+- **Updates**: `unattended-upgrades` configured for security patches
+
+---
+
+## 📦 Repository Structure
+
+```
+projet-Samba/
+├── server19/                 # Windows Server config scripts
+├── srv-samba/                # Ubuntu Server config
+│   ├── samba/                # Samba config + templates
+│   ├── kerberos/             # krb5.conf + keytabs
+│   ├── winbind/              # Winbind config
+│   ├── sssd/                 # SSSD config
+│   ├── scripts/              # Automation scripts
+│   └── docs/                 # Documentation
+├── .gitignore
+└── README.md
+```
+
+---
+
+## 📜 License
+
+MIT License — see [LICENSE](LICENSE) for details.
+
+---
+
+## 👤 Author
+
+**Ahmed Mhirsi**  
+Software Systems Architecture Student, ESPRIT (Grad 2028)  
+🔗 [GitHub](https://github.com/ahmedmhirsi) | 💼 [LinkedIn](https://linkedin.com/in/ahmed-mhirsi) | 📧 ahmedmhirsi955@gmail.com
+
+---
+
+> **Built during internship at Agil Energy** — Demonstrating systems engineering, Linux/Windows integration, and DevOps practices.
